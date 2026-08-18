@@ -3,6 +3,7 @@
 // + photo pour comparaison visuelle par le vérificateur.
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { HashCheck } from "./hash-check";
 
 type VerifyRow = {
   found: boolean;
@@ -53,6 +54,7 @@ export default async function VerifierPage({
           Ce document a été {doc.status === "revoked" ? "révoqué" : "expiré"} par
           l&apos;institution émettrice et n&apos;est plus valable.
         </p>
+        <HashCheck lookup={decodeURIComponent(lookup)} />
       </Shell>
     );
   }
@@ -72,6 +74,7 @@ export default async function VerifierPage({
         porteur. MUHURI confirme l&apos;enregistrement ; la comparaison visuelle
         vous revient.
       </p>
+      <HashCheck lookup={decodeURIComponent(lookup)} />
     </Shell>
   );
 }

@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { ExtractedField } from "@/lib/extraction";
 import { ReviewForm, type ReviewField } from "./review-form";
+import { IssueForm } from "./issue-form";
 
 const LABELS: Record<ReviewField["key"], string> = {
   holder_name: "Titulaire",
@@ -18,6 +19,25 @@ type AuditRow = {
   detail: Record<string, unknown> | null;
   created_at: string;
 };
+
+function Field({
+  label,
+  value,
+  mono,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="mt-1">
+      <dt className="text-xs uppercase tracking-wide text-neutral-500">{label}</dt>
+      <dd className={`${mono ? "break-all font-mono text-xs" : "text-sm"} font-medium`}>
+        {value}
+      </dd>
+    </div>
+  );
+}
 
 export default async function ReviewPage({
   params,
@@ -34,7 +54,7 @@ export default async function ReviewPage({
   const { data: doc } = await supabase
     .from("document")
     .select(
-      "id, short_code, holder_name, title, issue_date, status, pdf_path, extraction, reviewed_at",
+      "id, short_code, holder_name, title, issue_date, status, pdf_path, extraction, reviewed_at, signed, pdf_hash",
     )
     .eq("id", id)
     .maybeSingle();
@@ -60,6 +80,14 @@ export default async function ReviewPage({
   const { data: signed } = doc.pdf_path
     ? await supabase.storage.from("documents").createSignedUrl(doc.pdf_path, 300)
     : { data: null };
+
+  // URL de téléchargement (pièce jointe) du document émis.
+  const { data: download } =
+    doc.pdf_path && doc.status === "valid"
+      ? await supabase.storage
+          .from("documents")
+          .createSignedUrl(doc.pdf_path, 300, { download: `${doc.short_code}.pdf` })
+      : { data: null };
 
   const { data: audit } = await supabase
     .from("audit_event")
@@ -100,8 +128,43 @@ export default async function ReviewPage({
           )}
         </div>
 
-        {/* Champs extraits éditables */}
-        <ReviewForm id={doc.id} fields={fields} />
+        {/* Colonne droite : revue → émission → émis (selon statut) */}
+        {doc.status === "valid" ? (
+          <div className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+            <p className="text-lg font-semibold text-emerald-700">
+              ✓ Document émis
+            </p>
+            <dl className="text-sm">
+              <Field label="Titulaire" value={doc.holder_name ?? ""} />
+              <Field label="Intitulé" value={doc.title ?? ""} />
+              <Field
+                label="Signé numériquement"
+                value={doc.signed ? "oui (Nutrient DWS)" : "non"}
+              />
+              {doc.pdf_hash && (
+                <Field label="Empreinte SHA-256" value={doc.pdf_hash} mono />
+              )}
+            </dl>
+            {download?.signedUrl && (
+              <a
+                href={download.signedUrl}
+                className="rounded-lg border border-emerald-600 px-4 py-2 text-center font-medium text-emerald-700 hover:bg-emerald-100"
+              >
+                Télécharger le document estampillé (PDF)
+              </a>
+            )}
+            <Link
+              href={`/verifier/${doc.short_code}`}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-center font-medium text-white hover:bg-emerald-700"
+            >
+              Voir la page publique de vérification →
+            </Link>
+          </div>
+        ) : doc.reviewed_at ? (
+          <IssueForm id={doc.id} />
+        ) : (
+          <ReviewForm id={doc.id} fields={fields} />
+        )}
       </div>
 
       {/* Journal d'audit */}

@@ -58,3 +58,31 @@ export async function parseDocument(file: Blob): Promise<DwsParseResult> {
   }
   return (await res.json()) as DwsParseResult;
 }
+
+/**
+ * Signe numériquement un PDF via DWS (POST /sign, certificat Nutrient).
+ * Renvoie les octets du PDF signé. Lève en cas d'échec (le caller peut dégrader).
+ */
+export async function signDocument(pdf: Uint8Array): Promise<Uint8Array> {
+  const key = dwsKey();
+  if (!key) throw new Error("NUTRIENT_DWS_API_KEY manquant.");
+
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([pdf as BlobPart], { type: "application/pdf" }),
+    "document.pdf",
+  );
+
+  const res = await fetch("https://api.nutrient.io/sign", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}` },
+    body: form,
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`DWS sign ${res.status}: ${body.slice(0, 300)}`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}

@@ -3,7 +3,11 @@
 // Phase 3 : approbation de la revue humaine. Enregistre les champs corrigés,
 // horodate la revue, et journalise le diff dans l'audit (traçabilité).
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { dwsConfigured, signDocument } from "@/lib/dws";
+import { stampQrOnPdf } from "@/lib/pdf";
+import { sha256Hex } from "@/lib/hash";
 
 export type ReviewState = { error: string } | null;
 
@@ -65,5 +69,113 @@ export async function approveAction(
     detail: { changes },
   });
 
-  redirect("/dashboard");
+  redirect(`/dashboard/importer/${id}`);
+}
+
+/**
+ * Phase 4 — Émission : estampille QR + code court → signature DWS →
+ * SHA-256 du fichier final → archivage → statut `valid`.
+ */
+export async function issueAction(
+  _prev: ReviewState,
+  formData: FormData,
+): Promise<ReviewState> {
+  const id = String(formData.get("id") ?? "");
+  if (!id) return { error: "Document introuvable." };
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Non authentifié." };
+
+  const { data: doc } = await supabase
+    .from("document")
+    .select("id, short_code, institution_id, pdf_path, status")
+    .eq("id", id)
+    .maybeSingle();
+  if (!doc) return { error: "Document introuvable." };
+  if (doc.status !== "draft") return { error: "Document déjà émis." };
+  if (!doc.pdf_path) return { error: "PDF source manquant." };
+
+  // 1. Télécharge le PDF source
+  const dl = await supabase.storage.from("documents").download(doc.pdf_path);
+  if (dl.error || !dl.data) return { error: "Téléchargement du PDF échoué." };
+  let finalBytes: Uint8Array<ArrayBufferLike> = new Uint8Array(
+    await dl.data.arrayBuffer(),
+  );
+
+  // 2. Estampille QR (URL de vérif avec id imprévisible) + code court.
+  //    Base URL dérivée de l'hôte réel de la requête → le QR pointe toujours
+  //    vers le domaine servant l'app (localhost en dev, Vercel en prod).
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  const proto = h.get("x-forwarded-proto") ?? "https";
+  const site = host
+    ? `${proto}://${host}`
+    : process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+  try {
+    finalBytes = await stampQrOnPdf(finalBytes, {
+      url: `${site}/verifier/${doc.id}`,
+      shortCode: doc.short_code,
+    });
+  } catch (e) {
+    return {
+      error: "Estampille échouée : " + (e instanceof Error ? e.message : ""),
+    };
+  }
+
+  // 3. Signature numérique DWS (dégradation gracieuse si indisponible)
+  let signed = false;
+  if (dwsConfigured()) {
+    try {
+      finalBytes = await signDocument(finalBytes);
+      signed = true;
+    } catch (e) {
+      await supabase.from("audit_event").insert({
+        document_id: id,
+        actor_id: user.id,
+        action: "sign_failed",
+        detail: { message: e instanceof Error ? e.message : "" },
+      });
+    }
+  }
+
+  // 4. Hash du fichier FINAL (source de vérité anti-altération)
+  const hash = sha256Hex(finalBytes);
+
+  // 5. Archive le PDF final émis
+  const finalPath = `${doc.institution_id}/${doc.id}-issued.pdf`;
+  const up = await supabase.storage
+    .from("documents")
+    .upload(finalPath, new Blob([finalBytes as BlobPart], { type: "application/pdf" }), {
+      contentType: "application/pdf",
+      upsert: true,
+    });
+  if (up.error) return { error: "Archivage échoué : " + up.error.message };
+
+  // 6. Émet : statut valid + hash + signature
+  const { error } = await supabase
+    .from("document")
+    .update({ pdf_path: finalPath, pdf_hash: hash, signed, status: "valid" })
+    .eq("id", id);
+  if (error) return { error: "Émission échouée : " + error.message };
+
+  if (signed) {
+    await supabase.from("audit_event").insert({
+      document_id: id,
+      actor_id: user.id,
+      action: "signed",
+      detail: {},
+    });
+  }
+  await supabase.from("audit_event").insert({
+    document_id: id,
+    actor_id: user.id,
+    action: "issued",
+    detail: { hash, signed },
+  });
+
+  // Retour au panneau de confirmation (téléchargement + lien public).
+  redirect(`/dashboard/importer/${id}`);
 }

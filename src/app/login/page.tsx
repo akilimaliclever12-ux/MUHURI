@@ -88,6 +88,13 @@ export default function LoginPage() {
           ? "Pas de compte ? En créer un"
           : "Déjà un compte ? Se connecter"}
       </button>
+
+      <p className="text-center text-xs text-neutral-400">
+        Votre institution n&apos;est pas encore autorisée ?{" "}
+        <Link href="/institutions" className="underline">
+          Demander l&apos;accès
+        </Link>
+      </p>
     </main>
   );
 }
