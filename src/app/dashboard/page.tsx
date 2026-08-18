@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { isPlatformAdmin } from "@/lib/admin-auth";
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -9,6 +10,8 @@ export default async function DashboardPage() {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+
+  const admin = isPlatformAdmin(user.email);
 
   // Profil applicatif (institution + rôle). RLS : ne renvoie que le sien.
   const { data: profile } = await supabase
@@ -22,11 +25,20 @@ export default async function DashboardPage() {
       <main className="mx-auto max-w-2xl px-6 py-10">
         <h1 className="text-xl font-bold">Compte non rattaché</h1>
         <p className="mt-3 text-sm text-neutral-600">
-          Ce compte n&apos;est relié à aucune institution. Reliez-le via{" "}
-          <code>supabase/seed.sql</code> (bloc « RATTACHEMENT ÉMETTEUR »), puis
-          rechargez.
+          Ce compte n&apos;est relié à aucune institution. Un admin doit le
+          rattacher (back-office <code>/admin</code>), puis rechargez.
         </p>
-        <SignOut />
+        {admin && (
+          <Link
+            href="/admin"
+            className="mt-4 inline-block rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
+          >
+            Back-office admin →
+          </Link>
+        )}
+        <div className="mt-4">
+          <SignOut />
+        </div>
       </main>
     );
   }
@@ -56,7 +68,14 @@ export default async function DashboardPage() {
             {profile.full_name ?? user.email} · {profile.role}
           </p>
         </div>
-        <SignOut />
+        <div className="flex items-center gap-3">
+          {admin && (
+            <Link href="/admin" className="text-sm text-neutral-500 underline">
+              Admin
+            </Link>
+          )}
+          <SignOut />
+        </div>
       </div>
 
       <div className="mt-8 flex items-center justify-between">
