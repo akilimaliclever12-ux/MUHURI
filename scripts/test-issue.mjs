@@ -30,6 +30,7 @@ console.log("estampillé :", stamped.length, "octets");
 // 2. Signature DWS
 const form = new FormData();
 form.append("file", new Blob([stamped], { type: "application/pdf" }), "stamped.pdf");
+form.append("data", JSON.stringify({ signatureType: "cades", cadesLevel: "b-lt" }));
 const res = await fetch("https://api.nutrient.io/sign", {
   method: "POST",
   headers: { Authorization: `Bearer ${key}` },

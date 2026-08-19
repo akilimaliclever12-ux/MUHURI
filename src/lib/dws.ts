@@ -89,6 +89,11 @@ export async function signDocument(pdf: Uint8Array): Promise<Uint8Array> {
     new Blob([pdf as BlobPart], { type: "application/pdf" }),
     "document.pdf",
   );
+  // Le Processor API exige un champ `data` décrivant la signature (PAdES/CAdES B-LT).
+  form.append(
+    "data",
+    JSON.stringify({ signatureType: "cades", cadesLevel: "b-lt" }),
+  );
 
   const res = await fetch("https://api.nutrient.io/sign", {
     method: "POST",

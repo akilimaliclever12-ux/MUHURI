@@ -50,6 +50,7 @@ const signKey = (env.NUTRIENT_PROCESSOR_API_KEY || env.NUTRIENT_DWS_API_KEY || "
 if (signKey) {
   const form = new FormData();
   form.append("file", new Blob([stamped], { type: "application/pdf" }), "doc.pdf");
+  form.append("data", JSON.stringify({ signatureType: "cades", cadesLevel: "b-lt" }));
   const r = await fetch("https://api.nutrient.io/sign", {
     method: "POST",
     headers: { Authorization: `Bearer ${signKey}` },
