@@ -24,14 +24,30 @@ export type DwsParseResult = {
   output?: { elements?: DwsElement[] };
 };
 
-/** Clé DWS nettoyée (tolère un espace parasite dans .env.local). */
+// Nutrient DWS = 2 produits séparés, chacun sa clé/ses crédits :
+//  - Data Extraction API (extraction/parse)  → NUTRIENT_DWS_API_KEY
+//  - Processor API (sign, build…)            → NUTRIENT_PROCESSOR_API_KEY
+// La signature retombe sur la clé d'extraction si aucune clé Processor n'est
+// fournie (utile si votre compte n'expose qu'une seule clé pour les 2 produits).
+
+/** Clé Data Extraction (tolère un espace parasite dans .env.local). */
 function dwsKey(): string | undefined {
   return process.env.NUTRIENT_DWS_API_KEY?.trim() || undefined;
 }
 
-/** Vrai si la clé DWS est configurée (sinon on bascule en mode démo/mock). */
+/** Clé Processor API (signature). Retombe sur la clé d'extraction. */
+function signingKey(): string | undefined {
+  return process.env.NUTRIENT_PROCESSOR_API_KEY?.trim() || dwsKey();
+}
+
+/** Vrai si la clé d'extraction est configurée (sinon mode démo/mock). */
 export function dwsConfigured(): boolean {
   return Boolean(dwsKey());
+}
+
+/** Vrai si une clé de signature (Processor) est disponible. */
+export function signingConfigured(): boolean {
+  return Boolean(signingKey());
 }
 
 /** Parse un document via DWS (mode "understand", sortie spatiale avec confiances). */
@@ -64,8 +80,8 @@ export async function parseDocument(file: Blob): Promise<DwsParseResult> {
  * Renvoie les octets du PDF signé. Lève en cas d'échec (le caller peut dégrader).
  */
 export async function signDocument(pdf: Uint8Array): Promise<Uint8Array> {
-  const key = dwsKey();
-  if (!key) throw new Error("NUTRIENT_DWS_API_KEY manquant.");
+  const key = signingKey();
+  if (!key) throw new Error("Clé de signature (Processor) manquante.");
 
   const form = new FormData();
   form.append(

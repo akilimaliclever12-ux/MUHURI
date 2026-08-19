@@ -5,7 +5,12 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import QRCode from "qrcode";
 
 const env = fs.readFileSync(".env.local", "utf8");
-const key = (env.match(/^NUTRIENT_DWS_API_KEY=(.*)$/m)?.[1] ?? "").trim();
+// Signature = Processor API → clé Processor si présente, sinon clé d'extraction.
+const key = (
+  env.match(/^NUTRIENT_PROCESSOR_API_KEY=(.*)$/m)?.[1] ||
+  env.match(/^NUTRIENT_DWS_API_KEY=(.*)$/m)?.[1] ||
+  ""
+).trim();
 
 // 1. Estampille QR + code court
 const pdf = await PDFDocument.load(fs.readFileSync("samples/diplome-demo.pdf"));

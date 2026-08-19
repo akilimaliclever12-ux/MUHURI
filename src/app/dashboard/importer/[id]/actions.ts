@@ -5,7 +5,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { dwsConfigured, signDocument } from "@/lib/dws";
+import { signingConfigured, signDocument } from "@/lib/dws";
 import { stampQrOnPdf } from "@/lib/pdf";
 import { sha256Hex } from "@/lib/hash";
 
@@ -125,9 +125,9 @@ export async function issueAction(
     };
   }
 
-  // 3. Signature numérique DWS (dégradation gracieuse si indisponible)
+  // 3. Signature numérique DWS Processor (dégradation gracieuse si indisponible)
   let signed = false;
-  if (dwsConfigured()) {
+  if (signingConfigured()) {
     try {
       finalBytes = await signDocument(finalBytes);
       signed = true;

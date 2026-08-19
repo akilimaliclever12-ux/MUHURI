@@ -41,17 +41,38 @@ page.drawRectangle({ x: x - 8, y: yQr - 22, width: size + 16, height: size + 40,
 page.drawImage(img, { x, y: yQr, width: size, height: size });
 page.drawText("Verifiez sur MUHURI", { x: x - 4, y: yQr + size + 6, size: 7, font, color: rgb(0.25, 0.25, 0.25) });
 page.drawText(shortCode, { x, y: yQr - 14, size: 9, font, color: rgb(0.1, 0.1, 0.12) });
-const finalBytes = Buffer.from(await pdf.save());
-fs.writeFileSync("samples/diplome-issued.pdf", finalBytes);
+const stamped = Buffer.from(await pdf.save());
 
-// 2. Hash du fichier final
-const hash = crypto.createHash("sha256").update(finalBytes).digest("hex");
+// 2. Signature Processor API (si clé disponible ; sinon on garde l'estampillé)
+let bytesFinal = stamped;
+let signed = false;
+const signKey = (env.NUTRIENT_PROCESSOR_API_KEY || env.NUTRIENT_DWS_API_KEY || "").trim();
+if (signKey) {
+  const form = new FormData();
+  form.append("file", new Blob([stamped], { type: "application/pdf" }), "doc.pdf");
+  const r = await fetch("https://api.nutrient.io/sign", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${signKey}` },
+    body: form,
+  });
+  if (r.ok) {
+    bytesFinal = Buffer.from(await r.arrayBuffer());
+    signed = true;
+    console.log("signé via Processor API ✓");
+  } else {
+    console.log("signature ignorée (HTTP " + r.status + ")");
+  }
+}
+fs.writeFileSync("samples/diplome-issued.pdf", bytesFinal);
 
-// 3. Archive dans Storage
+// 3. Hash du fichier final (signé ou estampillé)
+const hash = crypto.createHash("sha256").update(bytesFinal).digest("hex");
+
+// 4. Archive dans Storage
 const path = `${INSTITUTION}/${id}-issued.pdf`;
 const up = await supabase.storage
   .from("documents")
-  .upload(path, finalBytes, { contentType: "application/pdf", upsert: true });
+  .upload(path, bytesFinal, { contentType: "application/pdf", upsert: true });
 if (up.error) throw up.error;
 
 // 4. Enregistre / met à jour le document émis
@@ -67,7 +88,7 @@ const { error } = await supabase.from("document").upsert(
     issue_mode: "a_posteriori",
     pdf_path: path,
     pdf_hash: hash,
-    signed: false,
+    signed,
   },
   { onConflict: "id" },
 );
